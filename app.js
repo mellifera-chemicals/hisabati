@@ -724,7 +724,8 @@ function startPay(id) {
 }
 function payDebt(id) {
     const d = state.debts.find(function (x) { return x.id === id; });
-    const amt = parseAmount(paying && paying.text);
+    const el = document.getElementById('payamt');
+    const amt = parseAmount(el ? el.value : (paying && paying.text));
     if (!amt) { message = 'اكتب مبلغ السداد.'; render(); return; }
     d.paid = Math.min(d.total, (d.paid || 0) + amt);
     paying = null;
