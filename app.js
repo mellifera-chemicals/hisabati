@@ -103,11 +103,15 @@ function seed() {
         txs: {}
     };
 }
+function rowId(r) { return Array.isArray(r) ? Number(r[0]) : Number(r.i); }
 function decodeRow(row, m) {
-    const [id, d, k, amt, ac, x, n] = row;
-    return { id: Number(id), d: Number(d), k: k, amt: Number(amt), ac: Number(ac), cat: k === 't' ? null : Number(x), to: k === 't' ? Number(x) : null, n: n || '', m: m };
+    if (Array.isArray(row)) {
+        const [id, d, k, amt, ac, x, n] = row;
+        return { id: Number(id), d: Number(d), k: k, amt: Number(amt), ac: Number(ac), cat: k === 't' ? null : Number(x), to: k === 't' ? Number(x) : null, n: n || '', m: m };
+    }
+    return { id: Number(row.i), d: Number(row.d), k: row.k, amt: Number(row.a), ac: Number(row.ac), cat: row.k === 't' ? null : Number(row.x), to: row.k === 't' ? Number(row.x) : null, n: row.n || '', m: m };
 }
-function encodeTx(t) { return [t.id, t.d, t.k, t.amt, t.ac, t.k === 't' ? t.to : t.cat, t.n || '']; }
+function encodeTx(t) { return { i: t.id, d: t.d, k: t.k, a: t.amt, ac: t.ac, x: t.k === 't' ? t.to : t.cat, n: t.n || '' }; }
 function monthTxs(m) { return (state.txs[m] || []).map((r) => decodeRow(r, m)).sort((a, b) => b.d - a.d || b.id - a.id); }
 function allTxs() {
     const out = [];
@@ -168,6 +172,7 @@ let heardText = '';
 let amountText = '';
 let confirmingDelete = null;
 let recog = null;
+let localWriteAt = 0;
 
 function docRef() { return db.collection('users').doc(user.uid).collection('app').doc('main'); }
 
@@ -175,6 +180,7 @@ function loadData() {
     if (unsubDoc) { unsubDoc(); unsubDoc = null; }
     unsubDoc = docRef().onSnapshot(function (snap) {
         if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (Date.now() - localWriteAt < 2500) return;
         if (snap.exists) {
             const d = snap.data() || {};
             state = Object.assign(seed(), d.data || {});
@@ -196,6 +202,7 @@ function loadData() {
 
 function saveNow() {
     if (!user || !state) return;
+    localWriteAt = Date.now();
     docRef().set({ data: state, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }).catch(function (e) {
         message = 'تعذر الحفظ: ' + e.message;
         render();
@@ -488,9 +495,9 @@ function saveTx() {
     const m = monthKey(p.y, p.m);
     const list = (state.txs[m] || []).slice();
     const id = draft.id || uid(allTxs());
-    const row = [id, p.d, draft.k, amt, draft.ac, draft.k === 't' ? draft.to : draft.cat, (draft.n || '').trim()];
+    const row = { i: id, d: p.d, k: draft.k, a: amt, ac: draft.ac, x: draft.k === 't' ? draft.to : draft.cat, n: (draft.n || '').trim() };
     if (draft.id) {
-        const i = list.findIndex(function (r) { return Number(r[0]) === draft.id; });
+        const i = list.findIndex(function (r) { return rowId(r) === draft.id; });
         if (i >= 0) list[i] = row; else list.push(row);
     } else list.push(row);
     state.txs[m] = list;
@@ -516,7 +523,7 @@ function askDelete() {
     if (confirmingDelete !== draft.id) { confirmingDelete = draft.id; render(); return; }
     const p = isoParts(draft.date);
     const m = monthKey(p.y, p.m);
-    state.txs[m] = (state.txs[m] || []).filter(function (r) { return Number(r[0]) !== draft.id; });
+    state.txs[m] = (state.txs[m] || []).filter(function (r) { return rowId(r) !== draft.id; });
     draft = null;
     amountText = '';
     confirmingDelete = null;
